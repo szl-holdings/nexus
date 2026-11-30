@@ -8,7 +8,7 @@
 # so the image bytes are unchanged. ECR Public answers Dependabot's anonymous tag
 # listing with HTTP 429, which failed the weekly docker update job; Dependabot
 # reads mirror.gcr.io pins without credentials (scripts/dependabot-docker.test.mjs).
-FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+FROM mirror.gcr.io/library/node:26-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 
 ARG HF_CACHE_BUST=mkiii-4
 
