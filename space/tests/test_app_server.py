@@ -160,6 +160,21 @@ def test_malformed_requests_still_send_nosniff(site):
     assert "x-content-type-options: nosniff" in reply
 
 
+@pytest.mark.parametrize("method", ["GET", "HEAD"])
+def test_malformed_absolute_request_target_fails_closed(site, method):
+    host, port = site.removeprefix("http://").split(":")
+    with socket.create_connection((host, int(port)), timeout=5) as conn:
+        conn.sendall(f"{method} http://[/healthz HTTP/1.0\r\n\r\n".encode("ascii"))
+        with conn.makefile("rb") as response:
+            reply = response.read()
+    headers, body = reply.split(b"\r\n\r\n", 1)
+    assert headers.startswith(b"HTTP/1.0 400 ")
+    assert b"x-content-type-options: nosniff" in headers.lower()
+    assert b"cache-control: no-store" in headers.lower()
+    assert body == (b"Bad Request" if method == "GET" else b"")
+    assert fetch(site + "/healthz")[0] == 200
+
+
 def test_head_is_get_without_body(site):
     status, headers, body = fetch(site + "/healthz", "HEAD")
     assert (status, body) == (200, b"")
