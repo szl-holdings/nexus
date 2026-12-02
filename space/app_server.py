@@ -57,7 +57,12 @@ class NexusHandler(BaseHTTPRequestHandler):
         super().end_headers()
 
     def _route(self) -> tuple[int, dict[str, str], bytes]:
-        url = urlsplit(self.path)
+        try:
+            url = urlsplit(self.path)
+        except ValueError:
+            # urllib.parse rejects malformed authorities before route matching.
+            return 400, {"content-type": "text/plain; charset=utf-8",
+                         "cache-control": "no-store"}, b"Bad Request"
         path = url.path
         canonical = "/" + "/".join(segment for segment in path.split("/") if segment)
         if canonical != path and canonical in REDIRECTED_API_PATHS:
