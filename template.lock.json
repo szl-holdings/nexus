@@ -88,8 +88,8 @@
       "sha256": "cbafbff240c1580a7879c36e9421ec2b6f7bd92763f473cfbdf55fea8d65d5a7"
     },
     "scripts/migrate.mjs": {
-      "sha256": "9bcf12323b66be4afddbbf2333e7df7580d8c96898ca655c5d0f115deac87e7e",
-      "reason": "nexus-specific strict-production guard (SZL_ENV/VERCEL_ENV/SZL_REQUIRE_DATABASE) mirroring src/lib/db-config.ts fail-closed signals; production deploy without DATABASE_URL must exit 1, not silently skip migrations. Declared fork per template-lock/v1; PR #134."
+      "sha256": "cd4cbb5308ee33d158be29294122d06a64243ab8d228a207862685c3b31e7064",
+      "reason": "nexus-specific migrate gate shared with src/lib/db-config.ts via scripts/db-production.mjs: strict production and NODE_ENV=production (any case) without DATABASE_URL must exit 1, unless SZL_ALLOW_EPHEMERAL_DB=1 on the NODE_ENV-only path. Declared fork per template-lock/v1; PR #134 and follow-up #143."
     }
   },
   "schema": "szl.template-lock/v1"

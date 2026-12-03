@@ -1,9 +1,9 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
 
-import { resolveDbConfig, type DbSource } from "./db-config";
+import { databaseUrlFor, resolveDbConfig, type DbSource } from "./db-config";
 
 export type { DbSource } from "./db-config";
-export { DatabaseConfigError, resolveDbConfig } from "./db-config";
+export { DatabaseConfigError, databaseUrlFor, redactDatabaseUrl, resolveDbConfig } from "./db-config";
 
 /**
  * Resolved once at module load. In production a missing DATABASE_URL does NOT
@@ -14,7 +14,7 @@ export { DatabaseConfigError, resolveDbConfig } from "./db-config";
 export const dbConfig = resolveDbConfig(
   typeof process !== "undefined" ? (process.env as Record<string, string | undefined>) : {},
 );
-const databaseUrl = dbConfig.url;
+const databaseUrl = databaseUrlFor(dbConfig);
 
 /**
  * Active backend: real Postgres (**Neon**) when `DATABASE_URL` is set, otherwise

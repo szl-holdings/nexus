@@ -15,18 +15,15 @@
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import pg from "pg";
 import { pendingMigrations } from "./migration-plan.mjs";
+import { migrateGateWithoutUrl } from "./db-production.mjs";
 
 const databaseUrl = process.env.DATABASE_URL?.trim() || undefined;
-// Strict production (same signals as src/lib/db-config.ts) must never skip:
-// a production deploy without a database is a misconfiguration, not a preview.
-const strictProduction =
-  (process.env.SZL_ENV ?? "").trim().toLowerCase() === "production" ||
-  (process.env.VERCEL_ENV ?? "").trim().toLowerCase() === "production" ||
-  /^(1|true|yes|on)$/i.test((process.env.SZL_REQUIRE_DATABASE ?? "").trim());
+// Same gate as resolveDbConfig(): NODE_ENV=production (any case) without a
+// URL must fail closed here too, unless SZL_ALLOW_EPHEMERAL_DB=1. A deploy
+// must not skip migrations (exit 0) and then refuse database access at runtime.
 if (!databaseUrl) {
-  if (strictProduction) {
+  if (migrateGateWithoutUrl(process.env) === "fail") {
     console.error(
       "[migrate] production requires a PostgreSQL DATABASE_URL — refusing to skip migrations.",
     );
@@ -54,6 +51,7 @@ async function main() {
     return;
   }
 
+  const { default: pg } = await import("pg");
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
   const client = await pool.connect();
   try {
