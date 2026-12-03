@@ -19,7 +19,29 @@
  * Whenever DATABASE_URL is set it must be a PostgreSQL URL.
  * Pure function of the environment so it can be unit tested.
  */
+import { isNodeProduction, isStrictProduction, truthy } from "../../scripts/db-production.mjs";
+
 export type DbSource = "neon" | "pglite";
+
+const rawUrls = new WeakMap<DbConfig, string>();
+
+/** Password and username replaced. Never returns the original URL. */
+export function redactDatabaseUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    if (u.password) u.password = "REDACTED";
+    if (u.username) u.username = "REDACTED";
+    return u.toString();
+  } catch {
+    return "REDACTED";
+  }
+}
+
+/** Unredacted URL for the driver only. Do not log or return this value. */
+export function databaseUrlFor(config: DbConfig): string | undefined {
+  return rawUrls.get(config);
+}
+
 
 export class DatabaseConfigError extends Error {
   constructor(message: string) {
@@ -30,6 +52,7 @@ export class DatabaseConfigError extends Error {
 
 export interface DbConfig {
   source: DbSource;
+  /** Redacted when set. Use databaseUrlFor() for the driver URL; never log that. */
   url?: string;
   /** Why this source was chosen; never contains the URL. */
   reason: string;
@@ -41,15 +64,7 @@ export interface DbConfig {
 
 type Env = Record<string, string | undefined>;
 
-const truthy = (v: string | undefined) => /^(1|true|yes|on)$/i.test((v ?? "").trim());
-
-export function isStrictProduction(env: Env): boolean {
-  return (
-    (env.SZL_ENV ?? "").trim().toLowerCase() === "production" ||
-    (env.VERCEL_ENV ?? "").trim().toLowerCase() === "production" ||
-    truthy(env.SZL_REQUIRE_DATABASE)
-  );
-}
+export { isNodeProduction, isStrictProduction, migrateGateWithoutUrl, truthy } from "../../scripts/db-production.mjs";
 
 export function resolveDbConfig(env: Env): DbConfig {
   const raw = env.DATABASE_URL;
@@ -63,7 +78,9 @@ export function resolveDbConfig(env: Env): DbConfig {
         error: new DatabaseConfigError("DATABASE_URL must be a postgres:// or postgresql:// URL"),
       };
     }
-    return { source: "neon", url, reason: "DATABASE_URL set" };
+    const config: DbConfig = { source: "neon", url: redactDatabaseUrl(url), reason: "DATABASE_URL set" };
+    rawUrls.set(config, url);
+    return config;
   }
   if (isStrictProduction(env)) {
     return {
@@ -75,7 +92,7 @@ export function resolveDbConfig(env: Env): DbConfig {
       ),
     };
   }
-  if ((env.NODE_ENV ?? "").trim() === "production") {
+  if (isNodeProduction(env)) {
     if (truthy(env.SZL_ALLOW_EPHEMERAL_DB)) {
       return { source: "pglite", reason: "SZL_ALLOW_EPHEMERAL_DB=1", ephemeralInProduction: true };
     }
