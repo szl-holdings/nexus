@@ -28,6 +28,13 @@ const rawUrls = new WeakMap<DbConfig, string>();
 /** libpq / pg also accept credentials in the query string. */
 const SENSITIVE_QUERY_KEYS = new Set(["password", "sslpassword", "user"]);
 
+function isSensitiveQueryKey(key: string): boolean {
+  const k = key.toLowerCase();
+  if (SENSITIVE_QUERY_KEYS.has(k)) return true;
+  // *key / *secret / *token (api_key, access_token, client_secret, sslkey, …)
+  return /(?:key|secret|token)$/.test(k);
+}
+
 /** Password and username replaced, including query-string credentials. Never returns the original URL. */
 export function redactDatabaseUrl(url: string): string {
   try {
@@ -35,7 +42,7 @@ export function redactDatabaseUrl(url: string): string {
     if (u.password) u.password = "REDACTED";
     if (u.username) u.username = "REDACTED";
     for (const key of [...u.searchParams.keys()]) {
-      if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+      if (isSensitiveQueryKey(key)) {
         u.searchParams.set(key, "REDACTED");
       }
     }
@@ -45,7 +52,6 @@ export function redactDatabaseUrl(url: string): string {
   }
 }
 
-/** Unredacted URL for the driver only. Do not log or return this value. */
 export function databaseUrlFor(config: DbConfig): string | undefined {
   return rawUrls.get(config);
 }
