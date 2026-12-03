@@ -25,12 +25,20 @@ export type DbSource = "neon" | "pglite";
 
 const rawUrls = new WeakMap<DbConfig, string>();
 
-/** Password and username replaced. Never returns the original URL. */
+/** libpq / pg also accept credentials in the query string. */
+const SENSITIVE_QUERY_KEYS = new Set(["password", "sslpassword", "user"]);
+
+/** Password and username replaced, including query-string credentials. Never returns the original URL. */
 export function redactDatabaseUrl(url: string): string {
   try {
     const u = new URL(url);
     if (u.password) u.password = "REDACTED";
     if (u.username) u.username = "REDACTED";
+    for (const key of [...u.searchParams.keys()]) {
+      if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+        u.searchParams.set(key, "REDACTED");
+      }
+    }
     return u.toString();
   } catch {
     return "REDACTED";

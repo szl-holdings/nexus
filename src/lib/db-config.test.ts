@@ -56,6 +56,20 @@ test("error messages, reasons, exported url and JSON never contain the connectio
   assert.ok(!redactDatabaseUrl(PG).includes("secret"));
 });
 
+test("query-string credentials are redacted on the exported url", () => {
+  const queryPg = "postgresql://db.example:5432/app?user=app&password=secret&sslmode=require";
+  const sslPg = "postgresql://db.example/app?sslpassword=secret";
+  for (const raw of [queryPg, sslPg, PG]) {
+    const c = resolveDbConfig({ DATABASE_URL: raw });
+    const dumped = `${c.reason} ${c.error?.message ?? ""} ${c.url ?? ""} ${JSON.stringify(c)}`;
+    assert.ok(!dumped.includes("secret"), dumped);
+    assert.ok(!redactDatabaseUrl(raw).includes("secret"));
+    assert.match(redactDatabaseUrl(raw), /REDACTED/);
+    assert.equal(databaseUrlFor(c), raw);
+    assert.equal(c.error, undefined);
+  }
+});
+
 test("NODE_ENV is compared case-insensitively", () => {
   for (const NODE_ENV of ["production", "Production", "PRODUCTION"]) {
     const c = resolveDbConfig({ NODE_ENV });
