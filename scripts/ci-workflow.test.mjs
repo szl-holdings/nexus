@@ -119,14 +119,36 @@ test("CI never overrides incompatible dependency peers to pass installation", ()
   assert.doesNotMatch(CI, /--legacy-peer-deps|--force\b|strict-peer-deps:\s*false/);
 });
 
-test("Nitro's optional cache peer is explicit without overriding Babel's major", () => {
-  assert.equal(PACKAGE.devDependencies["lru-cache"], "11.5.3");
-  assert.equal(LOCK.packages[""].devDependencies["lru-cache"], "11.5.3");
-  assert.equal(LOCK.packages["node_modules/lru-cache"].version, "11.5.3");
+function assertCacheClosure(manifest, lock) {
+  assert.equal(manifest.devDependencies["lru-cache"], "11.5.4");
+  assert.equal(lock.packages[""].devDependencies["lru-cache"], "11.5.4");
+  assert.equal(lock.packages["node_modules/lru-cache"].version, "11.5.4");
   assert.equal(
-    LOCK.packages["node_modules/@babel/helper-compilation-targets/node_modules/lru-cache"].version,
+    lock.packages["node_modules/@babel/helper-compilation-targets/node_modules/lru-cache"].version,
     "5.1.1",
   );
+}
+
+test("Nitro's optional cache peer is explicit without overriding Babel's major", () => {
+  assertCacheClosure(PACKAGE, LOCK);
+});
+
+test("cache closure rejects stale manifest, stale lock and incompatible Babel major", () => {
+  const staleManifest = structuredClone(PACKAGE);
+  staleManifest.devDependencies["lru-cache"] = "11.5.3";
+  assert.throws(() => assertCacheClosure(staleManifest, LOCK));
+
+  const staleRoot = structuredClone(LOCK);
+  staleRoot.packages[""].devDependencies["lru-cache"] = "11.5.3";
+  assert.throws(() => assertCacheClosure(PACKAGE, staleRoot));
+
+  const staleResolution = structuredClone(LOCK);
+  staleResolution.packages["node_modules/lru-cache"].version = "11.5.3";
+  assert.throws(() => assertCacheClosure(PACKAGE, staleResolution));
+
+  const wrongBabel = structuredClone(LOCK);
+  wrongBabel.packages["node_modules/@babel/helper-compilation-targets/node_modules/lru-cache"].version = "11.5.4";
+  assert.throws(() => assertCacheClosure(PACKAGE, wrongBabel));
 });
 
 test("the Space smoke retries health, root and source readback", () => {
