@@ -14,9 +14,9 @@ const LOCK = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"));
 // Reviewed immutable release commits; keep this independent of workflow values.
 const APPROVED_PINS = {
   "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1", // v7.0.1
-  "actions/setup-node": "949feb2413d6458794dcd2491c4babbbce0c15c1", // v7.1.0
+  "actions/setup-node": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce", // v7.2.0
   "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0", // v7.1.0
-  "step-security/harden-runner": "aebdcf6156ab6691adf63218240e476564a1ed4c", // v2.23.0
+  "step-security/harden-runner": "a0aec960f8e7f7f2a0335a089fb53d28a4bedeab", // v2.24.0
 };
 
 function onBlock() {
