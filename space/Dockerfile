@@ -18,6 +18,9 @@ COPY .grok/app-env.json ./.grok/app-env.json
 COPY src ./src
 COPY scripts ./scripts
 COPY public ./public
+# Wire the reviewed holographic fabric into the exact static bundle served by the Space.
+COPY space/szl-space-hologram.css ./public/assets/szl/szl-space-hologram.css
+COPY space/szl-space-hologram.js ./public/assets/szl/szl-space-hologram.js
 COPY server ./server
 COPY migrations ./migrations
 COPY vite.config.ts tsconfig.json ./
