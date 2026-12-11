@@ -10,13 +10,13 @@
      (teal: kicker, skip link, native controls), linework color-silver-300, focus --focus.
      Lines, fields, glows and dot fields are silver. No coral: the fabric has no single node
      element. Motifs (geometry) carry each Space's identity. */
-  --szl-space-bg: var(--bg);
-  --szl-space-surface: var(--surface);
-  --szl-space-fg: var(--text);
-  --szl-space-muted: var(--text-sub);
-  --szl-space-accent: var(--link);
-  --szl-space-accent-2: var(--color-silver-300);
-  --szl-space-focus: var(--focus);
+  --szl-space-bg: var(--bg, #0a0c0e);
+  --szl-space-surface: var(--surface, #12161a);
+  --szl-space-fg: var(--text, #f2f5f6);
+  --szl-space-muted: var(--text-sub, #9ba8a7);
+  --szl-space-accent: var(--link, #7cff6b);
+  --szl-space-accent-2: var(--color-silver-300, #c4ccd4);
+  --szl-space-focus: var(--focus, #ffd166);
   --szl-space-x: 52vw;
   --szl-space-y: 30vh;
   --szl-space-nx: 0;
