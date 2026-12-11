@@ -243,7 +243,7 @@
   }
 
   function cssZoom() {
-    var value = 1;
+    var value;
     try {
       value = Number.parseFloat(window.getComputedStyle(ROOT).zoom || ROOT.style.zoom || "1");
     } catch (_error) {
@@ -276,7 +276,9 @@
     var value = "";
     try {
       value = new URLSearchParams(window.location.search || "").get("view") || "";
-    } catch (_error) {}
+    } catch (_error) {
+      // Ignore location/search access failures and keep the default value.
+    }
     value = String(value).toLowerCase();
     if (value === "developer" || value === "dev" || value === "build") return "developer";
     if (value === "investor" || value === "diligence") return "investor";
