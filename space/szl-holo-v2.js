@@ -193,7 +193,9 @@
   }
 
   function resolveTheme() {
-    return {"id":"nexus","label":"Nexus","motif":"connection-field","palette":["#0a1115","#16242c","#f5fbff","#a3b2bb","#83c7ff","#8df0bd"],"source":"space-specific"};
+    // Pin this space to Nexus while retaining the generic resolver for future selection changes.
+    const pinned = {"id":"nexus","label":"Nexus","motif":"connection-field","palette":["#0a1115","#16242c","#f5fbff","#a3b2bb","#83c7ff","#8df0bd"],"source":"space-specific"};
+    if (pinned.source === "space-specific") return pinned;
     const id = surfaceCandidate();
     const curated = CURATED[id];
     if (curated) return { id, ...curated, source: "curated" };
