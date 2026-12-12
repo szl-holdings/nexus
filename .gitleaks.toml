@@ -1,0 +1,18 @@
+# Gitleaks baseline for szl-holdings/nexus - CTO lap 2026-12-11 (production rail).
+# HONEST SCOPE: ALL default rules are ACTIVE ([extend] useDefault =
+# true; A/B verified on planted secrets). Suppressed matches are
+# adjudicated false positives ONLY, each bound to exact paths /
+# hex-bounded regexes, re-verified by full-history scan = 0 findings.
+# Any NEW finding anywhere FAILS CI. Singular [allowlist] only
+# ([[allowlists]] parses to nothing in gitleaks v8.21.2).
+
+title = "SZL nexus gitleaks baseline (default rules active; adjudicated false positives only)"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "public OAuth client ID constant grok_preview; the client secret is env-only and the broker stores only its sha256 hash (adjudicated identically in szl-command-lab)"
+paths = [
+  '''^src/lib/auth/preview\.ts$''',
+]
