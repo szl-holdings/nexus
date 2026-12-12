@@ -19,7 +19,7 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: "/assets/szl/szl-tokens.css" },
-      { rel: "stylesheet", href: "/assets/szl/szl-space-hologram.css" },
+      { rel: "stylesheet", href: "/assets/holo/szl-space-hologram.css" },
       { rel: "icon", type: "image/svg+xml", href: "/assets/szl/szl-icon-16.svg" },
     ],
   }),
@@ -27,7 +27,7 @@ export const Route = createRootRoute({
     <html lang="en" data-surface="dark" suppressHydrationWarning className="antialiased">
       <head>
         <HeadContent />
-        <script src="/assets/szl/szl-space-hologram.js" defer />
+        <script src="/assets/holo/szl-space-hologram.js" defer />
       </head>
       <body className="bg-bg text-fg">
         <noscript>
