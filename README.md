@@ -96,6 +96,10 @@ Default chain: **VCO → VCF → DELAY → VCA → OUT**. Scope taps the master 
 
 Frontier patch: **ANLG → VCF**, **FUNC → PAN**, **S&H → VCF**. ANLG is the analog computer jack (integrator + multiplier + analog correlator + WILLAY reconstruct). Analog Schmitt clocks S&H from the correlator. In Frontier the sequencer samples the correlator (hybrid ADC). REP accent loads analog IC (hybrid IC). F19: a DOWN organ mutes the VCA. Master cannot compensate.
 
+## Scope and data boundary
+
+NEXUS MK-II is a browser-local analog research instrument with explicit evidence boundaries. No patient data or PHI handling is documented; clinical use and acceptance of clinical records are UNKNOWN. Evidence is REPORTED, runtime is UNKNOWN, and generation metadata is not live runtime evidence.
+
 ## Analog computer
 
 | Mode | What it does |
@@ -197,3 +201,13 @@ and `/api/build-info` from the running container. The engine-level checks
 [`python/README.md`](python/README.md). All of these are source checks: they do
 not show which revision the organization Space, the origin preview or IMMUNE is
 serving.
+
+
+
+## What this is NOT
+
+- Not another dashboard; it is a playable research instrument.
+- Not live publication or independent product verification: the generation receipt does not attest either.
+- Not proof of accuracy, safety, performance, compliance or authorization: a signature proves scoped integrity and origin.
+- Not an available energy result: Energy remains UNAVAILABLE, and Λ remains Conjecture 1.
+- Clinical use and patient-data, PHI or clinical-record acceptance are UNKNOWN, not assumed.
