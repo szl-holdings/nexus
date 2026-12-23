@@ -14,4 +14,4 @@ permissions:
 
 jobs:
   lockfiles:
-    uses: szl-holdings/.github/.github/workflows/reusable-lockfile-registry-check.yml@3979ffa27038daf0dcf7b66cc3d0da99d7aa5548
+    uses: szl-holdings/.github/.github/workflows/reusable-lockfile-registry-check.yml@4e16e43bb44b7b290b5770700bcd30cfca10fbb5
