@@ -391,3 +391,55 @@ test("MCP SSE initialization is incremental, bounded and identical in both runti
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("MCP bare JSON uses strict interoperable UTF-8 in both runtimes", async () => {
+  const { createServer } = await import("node:http");
+  const { execFile } = await import("node:child_process");
+  const { ENDPOINTS, probeEstate } = await import("../src/lib/nexus/telemetry.ts");
+  const reply = JSON.stringify({ jsonrpc: "2.0", id: "nexus-probe", result: {
+    protocolVersion: "2024-11-05", serverInfo: { name: "szl-a11oy-mcp", version: "1.1.0" },
+    capabilities: { tools: {} }, note: "λ🫀",
+  } });
+  const utf8 = Buffer.from(reply);
+  const invalid = Buffer.from(utf8);
+  invalid[invalid.indexOf(Buffer.from("λ"))] = 0xff;
+  const utf32 = Buffer.alloc(Array.from(reply).length * 4);
+  Array.from(reply).forEach((ch, i) => utf32.writeUInt32LE(ch.codePointAt(0), i * 4));
+  const fixtures = {
+    "/utf8": [utf8, true],
+    "/utf8-bom": [Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), utf8]), true],
+    "/invalid-utf8": [invalid, false],
+    "/utf16le": [Buffer.from(reply, "utf16le"), false],
+    "/utf16le-bom": [Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(reply, "utf16le")]), false],
+    "/utf32le": [utf32, false],
+  };
+  const server = createServer(async (req, res) => {
+    for await (const _ of req) {} // Consume the synthetic request only.
+    const [body] = fixtures[req.url];
+    res.writeHead(200, { "Content-Type": "application/json", "Content-Length": body.length });
+    res.end(body);
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const original = ENDPOINTS.splice(0);
+  try {
+    for (const [path, [, live]] of Object.entries(fixtures)) {
+      const endpoints = [{ id: "hatun", label: path, url: `http://127.0.0.1:${server.address().port}${path}` }];
+      ENDPOINTS.splice(0, ENDPOINTS.length, ...endpoints);
+      const [ts] = await probeEstate(2000);
+      const raw = await new Promise((resolve, reject) => execFile("python3", [
+        "space/nexus_runtime.py", "probes", JSON.stringify(endpoints), "2",
+      ], (err, out) => err ? reject(err) : resolve(out)));
+      const [py] = JSON.parse(raw);
+      const expect = live ? "LIVE" : "UNAVAILABLE";
+      const detail = live ? "A11oy MCP transport; signing unverified" : "A11oy MCP handshake unavailable";
+      for (const [lang, row] of [["TypeScript", ts], ["Python", py]]) {
+        assert.equal(row.status, expect, path + " " + lang);
+        assert.equal(row.detail, detail, path + " " + lang);
+      }
+    }
+  } finally {
+    ENDPOINTS.splice(0, ENDPOINTS.length, ...original);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

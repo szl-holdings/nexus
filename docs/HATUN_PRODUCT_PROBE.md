@@ -14,7 +14,11 @@ boolean; arrays, null and other malformed capability declarations are rejected.
 Error replies, unrelated JSON, malformed responses, timeouts and oversized
 bodies remain unavailable.
 
-Both runtimes accept bare JSON and `text/event-stream`. SSE message events are
+Both runtimes accept bare JSON and `text/event-stream`. Bare MCP JSON must
+be valid UTF-8, with one optional UTF-8 BOM. Invalid UTF-8 and UTF-16 or
+UTF-32 network bodies cannot qualify the handshake ([RFC 8259 §8.1](https://www.rfc-editor.org/rfc/rfc8259.html#section-8.1)).
+SSE retains its [WHATWG event-stream decoding and framing](https://html.spec.whatwg.org/multipage/server-sent-events.html#parsing-an-event-stream).
+SSE message events are
 read incrementally: comments and valid unrelated JSON-RPC IDs/notifications do
 not qualify the probe, while CR, LF, CRLF, UTF-8 and multiline `data` fields are
 handled across network chunks. A complete matching event finishes the probe and

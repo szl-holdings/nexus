@@ -162,7 +162,14 @@ async function readProbeBody(res: Response, mcp = false): Promise<string> {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new TextDecoder().decode(bytes);
+  // RFC 8259 §8.1: a network JSON handshake must be valid UTF-8.
+  // Do not turn malformed bytes into a qualifying replacement character.
+  // The SSE branch above retains its own WHATWG framing/decoding semantics.
+  try {
+    return new TextDecoder("utf-8", { fatal: mcp }).decode(bytes);
+  } catch {
+    throw new InvalidMCPResponse();
+  }
 }
 
 async function probeOne(e: ProbeEndpoint, timeoutMs: number): Promise<Probe> {

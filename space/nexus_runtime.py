@@ -299,7 +299,11 @@ def _probe_one(endpoint: dict, timeout_s: float, now_ms: Callable[[], int]) -> d
     detail = unavailable
     live = not nexus and not anatomy and not hatun
     try:
-        body = json.loads(raw_body, parse_constant=_reject_constant)
+        # json.loads(bytes) also accepts UTF-16/32 and can decode
+        # invalid Unicode. Network MCP JSON is UTF-8 only (RFC 8259 §8.1).
+        # Accept one optional UTF-8 BOM, matching TextDecoder.
+        wire_json = raw_body.decode("utf-8-sig") if hatun else raw_body
+        body = json.loads(wire_json, parse_constant=_reject_constant)
         if body is None:
             raise _NotJson("null")  # TS reads a property of null and lands in its catch
         fields = body if isinstance(body, dict) else {}
