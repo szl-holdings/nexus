@@ -2,10 +2,11 @@
 from pathlib import Path
 import importlib.util
 import socket
+import ssl
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 spec = importlib.util.spec_from_file_location("nexus_runtime", Path(__file__).resolve().parents[1] / "space/nexus_runtime.py")
@@ -17,6 +18,7 @@ class TransportDeadline(unittest.TestCase):
     def setUp(self):
         self.seen = threading.Event()
         self.release = threading.Event()
+        self.client_disconnected = threading.Event()
         owner = self
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
@@ -30,8 +32,10 @@ class TransportDeadline(unittest.TestCase):
                     self.send_header("Content-Length", str(len(body)))
                     self.end_headers()
                     self.wfile.write(body)
-                except OSError:
-                    pass
+                except (BrokenPipeError, ConnectionResetError):
+                    # The deadline fixture deliberately permits the requester
+                    # to close the socket before this synthetic response.
+                    owner.client_disconnected.set()
             def log_message(self, *args):
                 pass
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -154,6 +158,53 @@ class TransportDeadline(unittest.TestCase):
                     self.fail("transport slot never released")
                 time.sleep(.01)
             slots.release()
+
+class TLSConnectPolicy(unittest.TestCase):
+    def connect_fixture(self, minimum, handshake_error=None):
+        raw = Mock()
+        wrapped = Mock()
+        context = Mock()
+        context.minimum_version = minimum
+        context.check_hostname = True
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.wrap_socket.return_value = wrapped
+        wrapped.do_handshake.side_effect = handshake_error
+        addresses = [(socket.AF_INET, socket.SOCK_STREAM, 0, "", ("127.0.0.1", 443))]
+        with patch.object(runtime, "_remaining_transport_time", return_value=1.0), \
+                patch.object(runtime.socket, "getaddrinfo", return_value=addresses), \
+                patch.object(runtime.socket, "socket", return_value=raw), \
+                patch.object(runtime.ssl, "create_default_context", return_value=context) as defaults:
+            if handshake_error is None:
+                self.assertIs(runtime._connect("synthetic.invalid", 443, True), wrapped)
+            else:
+                with self.assertRaises(ssl.SSLError):
+                    runtime._connect("synthetic.invalid", 443, True)
+        defaults.assert_called_once_with()
+        context.wrap_socket.assert_called_once_with(
+            raw, server_hostname="synthetic.invalid", do_handshake_on_connect=False)
+        wrapped.do_handshake.assert_called_once_with()
+        self.assertTrue(context.check_hostname)
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        wrapped.sendall.assert_not_called()
+        return context, wrapped
+
+    def test_tls_floor_preserves_stricter_context_and_verification(self):
+        for initial, expected in [
+            (ssl.TLSVersion.MINIMUM_SUPPORTED, ssl.TLSVersion.TLSv1_2),
+            (ssl.TLSVersion.TLSv1_2, ssl.TLSVersion.TLSv1_2),
+            (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_3),
+        ]:
+            with self.subTest(initial=initial):
+                context, wrapped = self.connect_fixture(initial)
+                self.assertEqual(context.minimum_version, expected)
+                wrapped.close.assert_not_called()
+
+    def test_tls_handshake_failure_closes_connection_without_application_send(self):
+        context, wrapped = self.connect_fixture(
+            ssl.TLSVersion.MINIMUM_SUPPORTED, ssl.SSLError("synthetic handshake failure"))
+        self.assertEqual(context.minimum_version, ssl.TLSVersion.TLSv1_2)
+        wrapped.close.assert_called_once_with()
+
 
 if __name__ == "__main__":
     unittest.main()

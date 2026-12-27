@@ -148,8 +148,16 @@ def _connect(host, port, tls):
             sock.connect(address)
             _remaining_transport_time()
             if tls:
-                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=host,
-                                                                  do_handshake_on_connect=False)
+                context = ssl.create_default_context()
+                # Do not depend on varying Python/OpenSSL default protocol floors.
+                # Retain any explicitly stricter TLS 1.3 minimum and the default
+                # certificate/hostname checks in both branches.
+                if context.minimum_version == ssl.TLSVersion.TLSv1_3:
+                    context.minimum_version = ssl.TLSVersion.TLSv1_3
+                else:
+                    context.minimum_version = ssl.TLSVersion.TLSv1_2
+                sock = context.wrap_socket(sock, server_hostname=host,
+                                           do_handshake_on_connect=False)
                 sock.settimeout(_remaining_transport_time())
                 sock.do_handshake()
             _remaining_transport_time()
