@@ -9,6 +9,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { startStrictProbeFixture } from "./strict-probe-browser-fixture.mjs";
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE || "playwright");
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -220,7 +221,7 @@ async function qualifyNavigationTargetDetection(page) {
   }
 }
 
-async function contextFor(origin, options = {}) {
+async function contextFor(origin, options = {}, probeRequest = null) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, ...options });
   await context.route("**/*", async (route) => {
     const request = route.request(),
@@ -232,6 +233,9 @@ async function contextFor(origin, options = {}) {
     if (request.method() !== "GET") {
       writes.push({ path: url.pathname, method: request.method() });
       return route.abort();
+    }
+    if (probeRequest && ["/api/build-info", "/api/probes"].includes(url.pathname)) {
+      return route.fulfill(await probeRequest(url.pathname + url.search));
     }
     if (url.pathname === "/api/probes")
       return route.fulfill({
@@ -266,6 +270,54 @@ async function contextFor(origin, options = {}) {
   });
   context.on("page", (page) => page.on("pageerror", (error) => errors.push(error.message)));
   return context;
+}
+
+// This is an actual rendered browser against the real strict Python probe
+// handler with synthetic, exclusively loopback origins. Interception only
+// bridges the selected same-origin API routes on the built Nitro shell.
+async function qualifyStrictProbeRefresh(origin) {
+  const fixture = await startStrictProbeFixture(ROOT, "a".repeat(40));
+  let context;
+  let rejectNext = false;
+  let rejectedStatus = null;
+  try {
+    context = await contextFor(origin, {}, async (path) => {
+      if (rejectNext && path.startsWith("/api/probes?")) {
+        rejectNext = false;
+        const response = await fixture.request(path + "&generation=" + "c".repeat(32));
+        rejectedStatus = response.status;
+        return response;
+      }
+      return fixture.request(path);
+    });
+    const page = await context.newPage();
+    await page.goto(origin, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Open instrument", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('[data-probe="hatun"]')?.getAttribute("data-probe-state") === "LIVE");
+    check("strict Python envelope accepted in rendered browser", fixture.paths.length === 2 &&
+      fixture.paths[0] === "/api/build-info" && fixture.paths[1].startsWith("/api/probes?"));
+    await page.waitForFunction(() => document.querySelector('[data-probe="hatun"]')?.getAttribute("data-probe-state") === "UNAVAILABLE",
+      undefined, { timeout: 15000 });
+    check("expired browser observation never retries", fixture.paths.length === 2);
+    const refresh = page.getByRole("button", { name: "Refresh probes", exact: true });
+    await refresh.focus();
+    await page.keyboard.press("Space");
+    await page.waitForFunction(() => document.querySelector('[data-probe="hatun"]')?.getAttribute("data-probe-state") === "LIVE");
+    await refresh.waitFor();
+    check("keyboard refresh recovers a new strict generation", fixture.paths.length === 4 &&
+      fixture.paths[2] === "/api/build-info" && fixture.paths[3].startsWith("/api/probes?") &&
+      new URL(fixture.paths[1], origin).searchParams.get("generation") !==
+        new URL(fixture.paths[3], origin).searchParams.get("generation"));
+    rejectNext = true;
+    await refresh.click();
+    await page.waitForFunction(() => document.querySelector('[data-probe="hatun"]')?.getAttribute("data-probe-state") === "UNAVAILABLE");
+    await refresh.waitFor();
+    check("strict Python rejected generation stays unavailable, without fallback",
+      rejectedStatus === 400 && fixture.paths.length === 6);
+  } finally {
+    await context?.close();
+    await fixture.close();
+  }
 }
 
 async function settle(page) {
@@ -581,6 +633,8 @@ async function interactions(page, width) {
       await context.close();
     }
   }
+
+  await qualifyStrictProbeRefresh(origin);
 
   const sourceContext = await contextFor(origin),
     sourcePage = await sourceContext.newPage();

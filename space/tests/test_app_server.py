@@ -96,8 +96,12 @@ def test_build_info_and_health_match_runtime(site):
 def test_probes_use_response_json_content_type(site):
     status, headers, body = fetch(site + "/api/probes")
     assert status == 200
-    assert headers["content-type"] == "application/json"
-    assert body == b'[{"id":"x","label":"X","status":"LIVE","detail":"ok","at":1}]'
+    assert headers["content-type"] == "application/json; charset=utf-8"
+    assert headers["cache-control"] == "no-store"
+    assert json.loads(body) == [{"id": e["id"], "label": e["label"], "status": "UNAVAILABLE",
+                                "detail": "strict source-bound transport unavailable", "at": 0}
+                               for e in rt.ENDPOINTS]
+    assert fetch(site + "/api/probes", "HEAD")[0] == 405
 
 
 def test_index_and_assets(site):
@@ -189,7 +193,11 @@ def test_nosniff_on_every_response(site):
 
 def test_slow_probes_do_not_block_health(site, monkeypatch):
     monkeypatch.setattr(rt, "probe_estate", lambda *a, **k: time.sleep(1.0) or [])
-    threading.Thread(target=fetch, args=(site + "/api/probes",), daemon=True).start()
+    from urllib.parse import urlencode
+    issued = int(time.time() * 1000)
+    query = urlencode({"generation": "a" * 32, "issued_at": issued,
+                       "deadline_at": issued + 5000, "source_revision": SHA})
+    threading.Thread(target=fetch, args=(site + "/api/probes?" + query,), daemon=True).start()
     time.sleep(0.1)
     started = time.monotonic()
     assert fetch(site + "/healthz")[0] == 200

@@ -49,3 +49,49 @@ Authority inspected for this change:
 The Python and TypeScript runtime tests exercise the same real HTTP handshake
 fixtures, including omitted and incorrect protocol, identity and capability
 fields. Deployed runtime readback remains a separate check after publication.
+
+Python transport admission uses 16 nonqueued process-local worker slots.
+A DNS, connect, TLS or response stall may outlive the caller but retains
+its slot until the worker exits. Connections and application writes are
+fenced against the monotonic caller deadline; late connections do not
+begin POST or GET requests, and late responses cannot qualify. Already
+admitted bytes cannot be retracted; timeout is UNAVAILABLE, not proof
+that a request was never received. No automatic retries. This is not a
+hard real-time interruption guarantee.
+Python uses strict bounded HTTP framing (single Content-Length or HTTP/1.1
+chunked without extensions or trailers); close-delimited success and
+ambiguous lengths are refused. An entire chunk including its data delimiter
+must be admitted before its bytes enter the SSE parser. The cache is limited
+to the decisive event budget, with independent bounded wire/chunk buffering.
+Browser/Node Fetch cannot see raw framing and must not convert an early SSE
+event into a verified status. The exported direct Hatun probe returns
+UNAVAILABLE with explicit reported/unverified detail even for a matching
+event. The UI reads same-origin /api/build-info and
+then one /api/probes generation-bound observation, never direct endpoint
+fallback. It accepts only a strict Python transport contract with matching
+source revision/repository, exact generation, issued/deadline timestamps,
+bounded interval and endpoint inventory; the result is transport-only and
+signing remains unverified. Invalid, expired or absent observations render
+UNAVAILABLE. The legacy array route returns unavailable rows without a
+probe, HEAD triggers no probe, and Nitro returns 503 rather than pretending
+Fetch has equivalent framing guarantees.
+
+Generation nonce is correlation, not authentication. Replay retention is
+process-local and bounded (256 generations, 30 seconds monotonic), with four
+nonqueued observation slots plus the 16 transport worker slots. The request
+deadline subtracts a conservative two-second assumed clock-skew margin;
+source metadata and clock are not cryptographic authorities. No cross-process
+dedupe, hard cancellation, real runtime qualification or publisher authority
+is implied. Full installed/browser/CI and migration compatibility remain
+separate acceptance gates.
+
+The workstation exposes a keyboard-operable Refresh probes action. Boot,
+frontier application and manual refresh share one in-flight observation; no
+periodic retry or direct endpoint fallback is added. Expiry clears statuses to
+UNAVAILABLE, and an earlier generation's queued timer cannot clear a newer
+observation. An explicit refresh can obtain a fresh source-bound observation
+without restarting audio or changing deployment authority. The browser
+qualification bridges only the same-origin source/probe read routes to the
+actual strict Python handler backed by synthetic loopback origins; it checks
+expiry, keyboard recovery and a rejected generation. This is local rendered
+transport evidence, not deployed endpoint, signing or inference evidence.

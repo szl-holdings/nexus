@@ -56,7 +56,10 @@ export function parseProbes(data: unknown): Probe[] | null {
 }
 
 export async function probeEstate(timeoutMs = 2800): Promise<Probe[]> {
-  return Promise.all(ENDPOINTS.map((e) => probeOne(e, timeoutMs)));
+  const rows = await Promise.all(ENDPOINTS.map((e) => probeOne(e, timeoutMs)));
+  return rows.map((row) => row.id === "hatun" && row.status === "LIVE"
+    ? { ...row, status: "UNAVAILABLE" as const, detail: "direct MCP transport reported; strict framing unverified" }
+    : row);
 }
 
 const MAX_PROBE_BYTES = 64 * 1024;
@@ -67,6 +70,41 @@ const HATUN_INITIALIZE = {
 
 class ProbeTooLarge extends Error {}
 class InvalidMCPResponse extends Error {}
+
+// MCP transport JSON admits decoded object keys exactly once per scope.
+// A linear lexical scan handles escaped strings and bounds nesting before
+// JSON.parse; malformed syntax never causes repeated token rescanning.
+const MCP_MAX_DEPTH = 128;
+function parseMCPJson(text: string): unknown {
+  const scopes: (Set<string> | null)[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const token = text[i];
+    if (token === "{" || token === "[") {
+      scopes.push(token === "{" ? new Set() : null);
+      if (scopes.length > MCP_MAX_DEPTH) throw new InvalidMCPResponse();
+    } else if (token === "}" || token === "]") {
+      scopes.pop();
+    } else if (token === '"') {
+      const start = i++;
+      while (i < text.length && text[i] !== '"') {
+        if (text[i] === "\\") i++; // Skip the escaped character, including \\.
+        i++;
+      }
+      if (i >= text.length) throw new InvalidMCPResponse();
+      let next = i + 1;
+      while (next < text.length && /[ \t\r\n]/.test(text[next])) next++;
+      if (text[next] === ":") {
+        const keys = scopes[scopes.length - 1];
+        const key = JSON.parse(text.slice(start, i + 1)) as string;
+        if (!keys || keys.has(key)) throw new InvalidMCPResponse();
+        keys.add(key);
+      }
+      i = next - 1;
+    }
+  }
+  // JSON.parse remains the authoritative syntax validator.
+  return JSON.parse(text);
+}
 
 /** Incremental SSE framing. Count bytes only through the decisive event. */
 class MCPEventStream {
@@ -103,7 +141,7 @@ class MCPEventStream {
         if (!data.length || (event && event !== "message")) continue;
         const payload = data.join("\n");
         let message: Record<string, unknown>;
-        try { message = JSON.parse(payload); } catch { throw new InvalidMCPResponse(); }
+        try { message = parseMCPJson(payload) as Record<string, unknown>; } catch { throw new InvalidMCPResponse(); }
         if (!message || typeof message !== "object" || Array.isArray(message)
           || message.jsonrpc !== "2.0" || "error" in message) throw new InvalidMCPResponse();
         if (message.id === HATUN_INITIALIZE.id) return payload;
@@ -172,6 +210,110 @@ async function readProbeBody(res: Response, mcp = false): Promise<string> {
   }
 }
 
+const PROBE_OBSERVATION_SCHEMA = "szl.nexus-probe-observation/v1";
+const PROBE_OBSERVATION_TRANSPORT = "PYTHON_STRICT_HTTP_V1";
+const PROBE_OBSERVATION_SCOPE = "TRANSPORT_ONLY_SIGNING_UNVERIFIED";
+const PROBE_OBSERVATION_TTL_MS = 10000;
+
+export interface SourceBoundProbes {
+  probes: Probe[];
+  expiresAt: number;
+  monotonicExpiresAt: number;
+}
+
+export function unavailableProbes(): Probe[] {
+  return idleProbes().map((probe) => ({ ...probe, detail: "strict source-bound transport unavailable" }));
+}
+
+export class ProbeObservationAdmission {
+  private used = false;
+  private readonly generation: string;
+  private readonly revision: string;
+  private readonly issuedAt: number;
+  private readonly deadlineAt: number;
+  constructor(generation: string, revision: string, issuedAt: number, deadlineAt: number) {
+    this.generation = generation;
+    this.revision = revision;
+    this.issuedAt = issuedAt;
+    this.deadlineAt = deadlineAt;
+  }
+  admit(data: unknown, receivedAt: number, receivedMono: number): SourceBoundProbes | null {
+    if (this.used) return null;
+    this.used = true; // a response cannot be admitted twice or retried
+    if (!/^[0-9a-f]{32}$/.test(this.generation) || normalizeSourceRevision(this.revision) !== this.revision
+      || this.revision === UNAVAILABLE || !Number.isSafeInteger(this.issuedAt)
+      || !Number.isSafeInteger(this.deadlineAt) || this.deadlineAt <= this.issuedAt || this.deadlineAt - this.issuedAt > 5000
+      || !Number.isSafeInteger(receivedAt) || !Number.isFinite(receivedMono)
+      || receivedAt < this.issuedAt || receivedAt > this.deadlineAt || receivedAt - this.issuedAt > PROBE_OBSERVATION_TTL_MS
+      || !data || typeof data !== "object" || Array.isArray(data)) return null;
+    const row = data as Record<string, unknown>;
+    const keys = ["schema", "transport", "scope", "source_repository", "source_revision", "generation",
+      "issued_at", "deadline_at", "started_at", "completed_at", "probes"];
+    if (Object.keys(row).length !== keys.length || !keys.every((k) => Object.prototype.hasOwnProperty.call(row, k))
+      || row.schema !== PROBE_OBSERVATION_SCHEMA || row.transport !== PROBE_OBSERVATION_TRANSPORT
+      || row.scope !== PROBE_OBSERVATION_SCOPE || row.source_repository !== SOURCE_REPOSITORY
+      || row.source_revision !== this.revision || row.generation !== this.generation || row.issued_at !== this.issuedAt
+      || row.deadline_at !== this.deadlineAt
+      || typeof row.started_at !== "number" || typeof row.completed_at !== "number"
+      || !Number.isSafeInteger(row.started_at) || !Number.isSafeInteger(row.completed_at)
+      || row.started_at < this.issuedAt - 2000 || row.completed_at < row.started_at
+      || row.completed_at - row.started_at > 4000 || row.completed_at > this.deadlineAt - 2000 || row.completed_at > receivedAt + 2000
+      || receivedAt - row.completed_at > PROBE_OBSERVATION_TTL_MS) return null;
+    const probes = parseProbes(row.probes);
+    if (!probes || !Array.isArray(row.probes) || row.probes.some((p) => !p || typeof p !== "object"
+      || Object.keys(p).length !== 5 || !["id", "label", "status", "detail", "at"].every((k) => Object.prototype.hasOwnProperty.call(p, k)))
+      || probes.some((p) => ENDPOINTS.find((e) => e.id === p.id)?.label !== p.label || !Number.isSafeInteger(p.at)
+        || p.at < (row.started_at as number) || p.at > (row.completed_at as number))) return null;
+    const ttl = Math.min(PROBE_OBSERVATION_TTL_MS - (receivedAt - this.issuedAt),
+      PROBE_OBSERVATION_TTL_MS - Math.max(0, receivedAt - row.completed_at));
+    if (ttl <= 0) return null;
+    return { probes, expiresAt: receivedAt + ttl, monotonicExpiresAt: receivedMono + ttl };
+  }
+}
+
+export function probeObservationFresh(observation: SourceBoundProbes, wall = Date.now(), mono = performance.now()): boolean {
+  return Number.isFinite(wall) && Number.isFinite(mono)
+    && wall < observation.expiresAt && mono < observation.monotonicExpiresAt;
+}
+
+/** One source read and one same-origin strict verdict request, never direct fallback. */
+export async function readSourceBoundProbes(timeoutMs = 5000, fetcher = fetch): Promise<SourceBoundProbes | null> {
+  const ctrl = new AbortController();
+  const started = performance.now();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const source = await fetcher("/api/build-info", { headers: { accept: "application/json" },
+      cache: "no-store", redirect: "error", signal: ctrl.signal });
+    if (!source.ok || source.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return null;
+    const raw = parseMCPJson(await readProbeBody(source, true));
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const identity = raw as Record<string, unknown>;
+    const revision = identity.source_revision;
+    if (typeof revision !== "string" || normalizeSourceRevision(revision) !== revision || revision === UNAVAILABLE
+      || identity.schema !== "szl.nexus-source-binding/v2" || identity.source_repository !== SOURCE_REPOSITORY
+      || identity.hf_repository !== HF_REPOSITORY || identity.deployment_authority !== DEPLOYMENT_AUTHORITY
+      || identity.source_bound !== true || identity.runtime !== "PYTHON_STDLIB_STATIC_WEB_AUDIO"
+      || ctrl.signal.aborted || performance.now() - started >= timeoutMs) return null;
+    const generation = crypto.randomUUID().replaceAll("-", "");
+    const issued = Date.now();
+    const deadlineAt = issued + Math.floor(Math.min(5000, timeoutMs - (performance.now() - started)));
+    if (deadlineAt <= issued) return null;
+    const admission = new ProbeObservationAdmission(generation, revision, issued, deadlineAt);
+    const query = new URLSearchParams({ generation, issued_at: String(issued), deadline_at: String(deadlineAt), source_revision: revision });
+    const response = await fetcher("/api/probes?" + query.toString(), { headers: { accept: "application/json" },
+      cache: "no-store", redirect: "error", signal: ctrl.signal });
+    if (!response.ok || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return null;
+    const payload = parseMCPJson(await readProbeBody(response, true));
+    if (ctrl.signal.aborted || performance.now() - started >= timeoutMs) return null;
+    return admission.admit(payload, Date.now(), performance.now());
+  } catch {
+    return null;
+  } finally {
+    ctrl.abort();
+    clearTimeout(timer);
+  }
+}
+
 async function probeOne(e: ProbeEndpoint, timeoutMs: number): Promise<Probe> {
   const at = Date.now();
   if (e.unavailable !== undefined) {
@@ -202,7 +344,7 @@ async function probeOne(e: ProbeEndpoint, timeoutMs: number): Promise<Probe> {
     let detail = unavailable;
     let live = !nexus && !anatomy && !hatun;
     try {
-      const j = JSON.parse(body) as Record<string, unknown>;
+      const j = (hatun ? parseMCPJson(body) : JSON.parse(body)) as Record<string, unknown>;
       if (nexus) {
         const revision = typeof j.source_revision === "string" ? j.source_revision : "";
         live = j.schema === "szl.nexus-source-binding/v2"

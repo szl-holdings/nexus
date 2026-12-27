@@ -62,7 +62,8 @@ it("accepts a complete MCP SSE event one byte at a time and cancels the open str
   const original = ENDPOINTS.splice(0, ENDPOINTS.length, { id: "hatun", label: "test", url: "https://example.org/mcp/" });
   try {
     const [probe] = await probeEstate();
-    assert.equal(probe.status, "LIVE");
+    assert.equal(probe.status, "UNAVAILABLE");
+    assert.equal(probe.detail, "direct MCP transport reported; strict framing unverified");
     assert.equal(cancelled, true);
   } finally { ENDPOINTS.splice(0, ENDPOINTS.length, ...original); }
 });
