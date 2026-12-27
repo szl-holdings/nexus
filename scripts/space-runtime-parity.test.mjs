@@ -414,7 +414,10 @@ test("MCP bare JSON uses strict interoperable UTF-8 in both runtimes", async () 
     "/utf32le": [utf32, false],
   };
   const server = createServer(async (req, res) => {
-    for await (const _ of req) {} // Consume the synthetic request only.
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    assert.equal(req.method, "POST");
+    assert.equal(JSON.parse(Buffer.concat(chunks)).id, "nexus-probe");
     const [body] = fixtures[req.url];
     res.writeHead(200, { "Content-Type": "application/json", "Content-Length": body.length });
     res.end(body);
