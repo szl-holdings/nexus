@@ -7,7 +7,7 @@
 # The runtime stage is Python 3.12 stdlib: space/app_server.py serves the static
 # files and the read-only runtime API.
 
-FROM node:26-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS builder
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214 AS builder
 WORKDIR /src
 ENV npm_config_cache=/tmp/npm-cache
 
@@ -29,7 +29,7 @@ COPY migrations ./migrations
 COPY vite.config.ts tsconfig.json ./
 RUN npm run build:static
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS runtime
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
 WORKDIR /app
 ENV HOST=0.0.0.0 \
     PORT=7860 \
