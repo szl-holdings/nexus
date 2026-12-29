@@ -597,12 +597,35 @@ function SignalStrip() {
 }
 
 function OrganRail() {
+  const [refreshing, setRefreshing] = useState(false);
+  const [probeNotice, setProbeNotice] = useState("");
+  const mounted = useRef(false);
   const organsRef = useRef<HTMLDivElement>(null);
   const probesRef = useRef<HTMLDivElement>(null);
   const lambdaRef = useRef<HTMLSpanElement>(null);
   const reasonRef = useRef<HTMLSpanElement>(null);
   const goLab = useRef<HTMLSpanElement>(null);
   const goLed = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function refreshProbes() {
+    setRefreshing(true);
+    setProbeNotice("Checking source-bound transport.");
+    try {
+      await engine.refreshProbeObservation();
+      if (mounted.current) {
+        setProbeNotice("Transport check completed. Inspect current status indicators; signing is unverified.");
+      }
+    } catch {
+      if (mounted.current) setProbeNotice("Transport check unavailable. Try again.");
+    } finally {
+      if (mounted.current) setRefreshing(false);
+    }
+  }
 
   useEffect(() => {
     let raf = 0;
@@ -646,7 +669,12 @@ function OrganRail() {
           const p = probes.find((x) => x.id === id);
           const led = el.querySelector(".nx-led");
           if (led) led.className = `nx-led ${p?.status === "LIVE" ? "nx-led-on" : ""}`;
-          if (p) el.setAttribute("title", `${p.label} ${p.status} · ${p.detail}`);
+          if (p) {
+            el.setAttribute("title", `${p.label} ${p.status} · ${p.detail}`);
+            el.setAttribute("data-probe-state", p.status);
+            const status = el.querySelector("[data-probe-status]");
+            if (status && status.textContent !== p.status) status.textContent = p.status;
+          }
         });
       }
     };
@@ -693,6 +721,7 @@ function OrganRail() {
           <span
             key={p.id}
             data-probe={p.id}
+            data-probe-state={p.status}
             className="nx-organ"
             title={`${p.label} ${p.status} · ${p.detail}`}
           >
@@ -700,9 +729,15 @@ function OrganRail() {
             <span className="nx-label">
               {p.id === "hatun" ? "Hatun" : p.id === "anatomy" ? "Anat" : "Space"}
             </span>
+            <span data-probe-status className="sr-only">{p.status}</span>
           </span>
         ))}
       </div>
+      <button type="button" className="nx-btn min-h-11 min-w-11 px-2"
+        disabled={refreshing} onClick={() => void refreshProbes()}>
+        {refreshing ? "Checking probes…" : "Refresh probes"}
+      </button>
+      <span role="status" className="sr-only" data-probe-notice>{probeNotice}</span>
     </div>
   );
 }

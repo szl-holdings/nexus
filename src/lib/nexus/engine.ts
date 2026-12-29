@@ -48,7 +48,7 @@ import {
   type KernelSnap,
   type LoopExit,
 } from "./kernel";
-import { idleProbes, parseProbes, probeEstate, type Probe } from "./telemetry";
+import { idleProbes, unavailableProbes, readSourceBoundProbes, probeObservationFresh, type Probe, type SourceBoundProbes } from "./telemetry";
 
 export { euclid, midiToHz };
 
@@ -242,10 +242,12 @@ class NexusEngine {
   private loopExit: LoopExit = "running";
   private kernelSnap: KernelSnap = emptyKernel();
   private probes: Probe[] = idleProbes();
+  private probeObservation: SourceBoundProbes | null = null;
+  private probeExpiryTimer: ReturnType<typeof setTimeout> | null = null;
   private lastKernelAt = 0;
   private lastAnalog = { x: 0, y: 0, z: 0 };
   private lastAxes: number[] = [];
-  private probing = false;
+  private probeInFlight: Promise<void> | null = null;
   private nodes: Partial<Record<PortId, AudioNode>> = {};
   private paramTargets: Partial<Record<PortId, AudioParam>> = {};
   private live: AudioNode[] = [];
@@ -384,9 +386,11 @@ class NexusEngine {
     return { data: this.trail, write: this.trailWrite, len: this.trailLen, cap: 600, stride: 3 as const };
   }
   getKernel() {
+    if (this.expireProbeObservation()) this.refreshKernel(true);
     return this.kernelSnap;
   }
   getProbes() {
+    if (this.expireProbeObservation()) this.refreshKernel(true);
     return this.probes;
   }
 
@@ -418,7 +422,7 @@ class NexusEngine {
     const lit = this.snapshot.grid.some((col) => col.some(Boolean));
     if (!lit) this.snapshot.grid = emptyGrid();
     this.emit({ powered: true, ready: true });
-    void this.refreshProbes();
+    void this.refreshProbeObservation();
     try {
       await resume;
     } catch {
@@ -1146,7 +1150,7 @@ class NexusEngine {
     for (const l of this.listeners) l();
     this.queueSave();
     if (this.snapshot.powered) this.play();
-    void this.refreshProbes();
+    void this.refreshProbeObservation();
   }
 
   setVoice(partial: Partial<VoiceParams>) {
@@ -1609,6 +1613,7 @@ class NexusEngine {
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (!force && now - this.lastKernelAt < 180) return;
     this.lastKernelAt = now;
+    this.expireProbeObservation();
     const liveN = this.probes.filter((p) => p.status === "LIVE").length;
     const hatunLive = this.probes.some((p) => p.id === "hatun" && p.status === "LIVE");
     const axes = yuyayAxes({
@@ -1676,33 +1681,48 @@ class NexusEngine {
     if (this.snapshot.frontier) this.applyMaster();
   }
 
-  private async refreshProbes() {
-    if (this.probing) return;
-    this.probing = true;
-    try {
-      const res = await fetch("/api/probes", { headers: { accept: "application/json" } });
-      if (res.ok) {
-        const parsed = parseProbes(await res.json());
-        if (parsed) {
-          this.probes = parsed;
-          this.refreshKernel(true);
-          this.applyMaster();
-          return;
-        }
-      }
-      this.probes = await probeEstate();
-      this.refreshKernel(true);
-      this.applyMaster();
-    } catch {
-      try {
-        this.probes = await probeEstate();
-      } catch {
-        this.probes = idleProbes();
-      }
-      this.refreshKernel(true);
-    } finally {
-      this.probing = false;
+  private expireProbeObservation() {
+    if (this.probeObservation && !probeObservationFresh(this.probeObservation)) {
+      this.probeObservation = null;
+      this.probes = unavailableProbes();
+      return true;
     }
+    return false;
+  }
+
+  /** User refresh and boot/frontier requests share one in-flight observation. */
+  refreshProbeObservation(): Promise<void> {
+    if (this.probeInFlight) return this.probeInFlight;
+    const task = this.refreshProbes();
+    this.probeInFlight = task;
+    const clear = () => {
+      if (this.probeInFlight === task) this.probeInFlight = null;
+    };
+    void task.then(clear, clear);
+    return task;
+  }
+
+  private async refreshProbes() {
+    if (this.probeExpiryTimer !== null) clearTimeout(this.probeExpiryTimer);
+    this.probeExpiryTimer = null;
+    this.probeObservation = null;
+    this.probes = unavailableProbes();
+    this.refreshKernel(true);
+    const observation = await readSourceBoundProbes();
+    if (observation && probeObservationFresh(observation)) {
+      this.probeObservation = observation;
+      this.probes = observation.probes;
+      this.probeExpiryTimer = setTimeout(() => {
+        // A previous generation's queued callback cannot clear a newer one.
+        if (this.probeObservation !== observation) return;
+        this.probeExpiryTimer = null;
+        this.expireProbeObservation();
+        this.refreshKernel(true);
+        this.applyMaster();
+      }, Math.max(0, observation.monotonicExpiresAt - performance.now()));
+    }
+    this.refreshKernel(true);
+    this.applyMaster();
   }
 
   persistNow(): PersistedState {

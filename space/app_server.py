@@ -78,7 +78,18 @@ class NexusHandler(BaseHTTPRequestHandler):
             health["status"] = "ok" if health["ready"] else "degraded"
             return (200 if health["ready"] else 503), dict(API_JSON_HEADERS), rt.dumps(health)
         if canonical == "/api/probes":
-            return 200, {"content-type": "application/json"}, rt.dumps(rt.probe_estate())
+            if self.command != "GET":
+                return 405, dict(API_JSON_HEADERS), b""
+            if url.query:
+                status, payload = self.server.probe_observations.observe(
+                    self.command, url.query, self._revision)
+                return status, dict(API_JSON_HEADERS), rt.dumps(payload)
+            # Legacy array retains shape but cannot bypass generation admission
+            # or initiate any upstream probe without a bounded request identity.
+            rows = [{"id": e["id"], "label": e["label"], "status": rt.UNAVAILABLE,
+                     "detail": "strict source-bound transport unavailable", "at": 0}
+                    for e in rt.ENDPOINTS]
+            return 200, dict(API_JSON_HEADERS), rt.dumps(rows)
         return self._static(path)
 
     def _revision(self) -> str:
@@ -161,6 +172,7 @@ def make_server(host: str, port: int, static_dir: Path, source_file: Path) -> Th
     server.static_dir = Path(static_dir).resolve()
     server.source_file = Path(source_file)
     server.static_verifier = verifier
+    server.probe_observations = rt.ProbeObservationGate()
     verifier.start()
     return server
 
